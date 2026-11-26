@@ -304,11 +304,14 @@ export function createLegacyWiring(ctx) {
             setHls: function (hls) {
                 window.__tutyPreviewHls = hls;
             },
-            createHls: function () {
-                return new window.Hls({
+            createHls: function (options) {
+                var base = {
                     enableWorker: !0,
                     backBufferLength: 10
-                });
+                };
+                if (options)
+                    for (var key in options) Object.prototype.hasOwnProperty.call(options, key) && (base[key] = options[key]);
+                return new window.Hls(base);
             },
             hlsEvents: () => window.Hls && window.Hls.Events || null,
             canUseHls: () => !!(window.Hls && window.Hls.isSupported()),

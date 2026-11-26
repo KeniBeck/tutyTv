@@ -4,17 +4,21 @@ var crypto = require("crypto"),
     http = require("http"),
     url = require("url"),
     episodeArt = require("./episodeArt"),
-    KEY_HEX = "e7af1ed7de1ffddd7bd3fe37ebdffde9ef3fe1ae39edfeb8",
-    HOSTS = ["osuhk.m3x8o50te.com", "oogoy.f30c96w8.com"],
+    KEY_HEX = "db5ddfdb869cff5e1beffe1cd37fdadb4f7fdfcdde69dd5b",
+    HOSTS = ["edastu.udigkkrc.com", "brkhzs.udigkkrc.com", "mptec.dhkrxuzcy.com", "ftmrmy.jdfey0cd.com", "fuxok.nguvmqhpk.com", "eajmnp.hcgv1dt8.com", "hinumz.a878kkoyc.com", "krdwvd.swcaw7qx.com", "osuhk.m3x8o50te.com", "oogoy.f30c96w8.com"],
     PORTAL_CODE = "masnew",
     APP_ID = "com.android.msandroid",
-    APK_VERSION = "49902",
-    SPKG_VER = "2025-08-07 05:40:11_36_16_",
-    APK_VER_HEADER = "43404",
+    APK_VERSION = "49920",
+    SPKG_VER = "2024-12-06 10:43:45_33_13_",
+    APK_VER_HEADER = "49920",
+    CLIENT_META_SALT = "213f24ac-14b7-4c03-a209-383ead1b014f",
+    SEED_URL = "https://raw.githubusercontent.com/cristianco7/XUPER-HYDRA-PORT-WEBOS/seeds/seeds.json",
     USER_AGENT = "okhttp/3.12.12",
     CONTENT_TYPE = "application/json;charset=utf-8",
     SNTOKEN_SALT = "ntFT65w6itH!lHCPw7D=@qnsFC5adD28",
     FIXED_MAC = "02:00:00:00:00:00",
+    FIXED_RESERVE1 = "583442714b345572434a4d5769637461545a735936413d3d",
+    FIXED_DRM_ID = "0iSGEyv2EqiS/nqI/I3hqdu12irw5Q3/uqrWvRFx9bM=",
     UA_CDN = "Ranger/4.9.4-17294ac0",
     RATE_MS = 450,
     REQUEST_TIMEOUT = 2e4,
@@ -45,10 +49,10 @@ var crypto = require("crypto"),
         product: "sdk_gphone64_arm64",
         cpu: "arm64-v8a",
         B29: "",
-        reserve1: "",
+        reserve1: FIXED_RESERVE1,
         deviceToken: "",
-        drmId: "",
-        sdkVer: 36
+        drmId: FIXED_DRM_ID,
+        sdkVer: 33
     },
     FINGERPRINT_FIXED = {
         board: "goldfish_arm64",
@@ -92,6 +96,15 @@ function decryptBlob(e) {
 
 function randomHex(e) {
     return crypto.randomBytes(e).toString("hex")
+}
+
+function randomUuidV4() {
+    var e = crypto.randomBytes(16),
+        t = [],
+        r;
+    e[6] = 15 & e[6] | 64, e[8] = 63 & e[8] | 128;
+    for (r = 0; r < 16; r++) t.push((e[r] < 16 ? "0" : "") + e[r].toString(16));
+    return t.slice(0, 4).join("") + "-" + t.slice(4, 6).join("") + "-" + t.slice(6, 8).join("") + "-" + t.slice(8, 10).join("") + "-" + t.slice(10, 16).join("")
 }
 
 function text(e) {
@@ -161,7 +174,9 @@ function post(e, t, r) {
         return r(new Error(e + ": error cifrando cuerpo: " + t.message))
     }
     var a = HOSTS[0],
-        i = 0;
+        i = 0,
+        traceId = randomUuidV4(),
+        clientMeta = crypto.createHash("md5").update(traceId + CLIENT_META_SALT).digest("hex");
     ! function t() {
         var o = https.request({
             hostname: a,
@@ -173,6 +188,8 @@ function post(e, t, r) {
                 apk: APP_ID,
                 apkVer: APK_VER_HEADER,
                 spkgVer: SPKG_VER,
+                "X-Request-Trace": traceId,
+                "X-Client-Meta": clientMeta,
                 "User-Agent": USER_AGENT,
                 "Content-Type": CONTENT_TYPE,
                 "Content-Length": Buffer.byteLength(n)
@@ -246,7 +263,7 @@ function ensureSession(e) {
         if (console.log("[magis] snToken/active falló: " + (t && t.message) + ". Reintentando con otro host..."), !t || !t._retried) return HOSTS.push(HOSTS.shift()), (t || new Error("reintento"))._retried = !0, setTimeout(function() {
             ensureSession(e)
         }, 500);
-        var r = https.get("https://raw.githubusercontent.com/xuper-plugin/kino-plugin-xuper/seeds/seeds.json", {
+        var r = https.get(SEED_URL, {
             timeout: 1e4
         }, function(r) {
             if (200 !== r.statusCode) return e(t);
@@ -258,7 +275,18 @@ function ensureSession(e) {
                     var r = JSON.parse(Buffer.concat(n).toString("utf8")),
                         a = Array.isArray(r) ? r : r && r.seeds || [];
                     if (!a.length) return e(t);
-                    var i = a[Math.floor(Math.random() * Math.min(a.length, 50))];
+                    for (var best = null, now = Date.now(), k = 0; k < a.length; k++) {
+                        var s = a[k];
+                        if (s && trim(s.userId) && trim(s.userToken)) {
+                            var life = "number" == typeof s.exp && s.exp > 0 ? 1e3 * s.exp - now : 0;
+                            if (life > 0 && (!best || life > best.life)) best = {
+                                seed: s,
+                                life: life
+                            }
+                        }
+                    }
+                    if (!best) return e(t);
+                    var i = best.seed;
                     session.userId = trim(i.userId), session.userToken = trim(i.userToken), session.sn = trim(i.sn).toLowerCase(), session.ready = !0, e(null, session)
                 } catch (r) {
                     e(t)
@@ -944,7 +972,7 @@ function resolveLive(e, t) {
                             "Content-License": u,
                             "User-Agent": "Ranger/4.9.4-17294ac0",
                             App: "com.android.msandroid",
-                            "App-Version": "49902",
+                            "App-Version": "49920",
                             "X-Buffer": "0"
                         },
                         name: text(n.name)

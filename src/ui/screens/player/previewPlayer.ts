@@ -10,6 +10,7 @@ export interface PreviewResponse {
   proxyPath?: string;
   url?: string;
   isHls?: boolean;
+  headers?: Record<string, string>;
 }
 
 export interface PreviewVideo {
@@ -59,7 +60,7 @@ export interface PreviewHost {
   loadHls(video: PreviewVideo, hls: PreviewHls, url: string): void;
   destroyHls(): void;
   setHls(hls: PreviewHls): void;
-  createHls(): PreviewHls;
+  createHls(options?: Record<string, unknown>): PreviewHls;
   hlsEvents(): PreviewHlsEvents | null;
   canUseHls(): boolean;
   nativeTvPlayback(): boolean;
@@ -203,16 +204,56 @@ function startPreview(channel: PreviewChannel | null): void {
 
     const isHls = Boolean(response && response.isHls) || /\.m3u8(?:\?|$)/i.test(url);
     const events = runtime.hlsEvents();
+    const requestHeaders = (response && response.headers) || {};
+    const hasHeaders = Object.keys(requestHeaders).length > 0;
     const useHls = Boolean(
       isHls &&
         events &&
         runtime.canUseHls() &&
-        !runtime.nativeTvPlayback() &&
-        !runtime.nativePreviewHls(video)
+        (hasHeaders || (!runtime.nativeTvPlayback() && !runtime.nativePreviewHls(video)))
     );
     if (useHls && events) {
       runtime.destroyHls();
-      const hls = runtime.createHls();
+      const hlsOptions: Record<string, unknown> = {
+        enableWorker: true,
+        backBufferLength: 10
+      };
+      if (hasHeaders) {
+        hlsOptions.xhrSetup = function xhrSetup(xhr: XMLHttpRequest, requestUrl: string): void {
+          try {
+            if (xhr.readyState === 0) {
+              xhr.open("GET", requestUrl, true);
+            }
+          } catch {
+            // hls.js reintenta la configuración si falla aquí.
+          }
+          for (const name of Object.keys(requestHeaders)) {
+            try {
+              xhr.setRequestHeader(name, requestHeaders[name] as string);
+            } catch {
+              // Algunos headers (User-Agent, Host...) están prohibidos en navegadores.
+            }
+          }
+        };
+        if (typeof Headers !== "undefined" && typeof Request !== "undefined") {
+          hlsOptions.fetchSetup = function fetchSetup(
+            context: { url: string },
+            init: RequestInit
+          ): Request {
+            const headers = new Headers(init.headers || {});
+            for (const name of Object.keys(requestHeaders)) {
+              try {
+                headers.set(name, requestHeaders[name] as string);
+              } catch {
+                // Algunos headers están prohibidos en navegadores.
+              }
+            }
+            init.headers = headers;
+            return new Request(context.url, init);
+          };
+        }
+      }
+      const hls = runtime.createHls(hlsOptions);
       runtime.setHls(hls);
       hls.on(events.MANIFEST_PARSED, () => {
         if (requestId !== sequence) {

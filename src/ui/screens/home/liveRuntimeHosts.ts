@@ -46,7 +46,7 @@ export interface LiveRuntimeDeps {
   loadHls(video: PreviewVideo, hls: PreviewHls, url: string): void;
   destroyHls(): void;
   setHls(hls: PreviewHls): void;
-  createHls(): PreviewHls;
+  createHls(options?: Record<string, unknown>): PreviewHls;
   hlsEvents(): PreviewHlsEvents | null;
   canUseHls(): boolean;
   nativeTvPlayback(): boolean;
