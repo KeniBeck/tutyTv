@@ -22,7 +22,7 @@ export interface PlayerSeekHost {
     duration: unknown
   ): number;
   localSeekTarget(currentTime: number, pendingDelta: number, duration: number): number;
-  seekVideo(video: SeekVideo, position: number): void;
+  seekVideo(video: SeekVideo, position: number): boolean | void;
   loadSource(url: string): void;
   seekCommitMs(): number;
   relaySeekResetMs(): number;
@@ -126,11 +126,15 @@ export function commitPlayerSeek(): boolean {
     video.duration || 0
   );
   pendingSeek = 0;
-  host.setSeekPreview(target);
   try {
-    host.seekVideo(video, target);
+    if (host.seekVideo(video, target) === false) {
+      host.setSeekPreview(video.currentTime || 0);
+      return false;
+    }
+    host.setSeekPreview(target);
   } catch {
-    // Ignore seek failures for local playback.
+    host.setSeekPreview(video.currentTime || 0);
+    return false;
   }
   return true;
 }

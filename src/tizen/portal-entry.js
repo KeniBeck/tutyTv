@@ -161,6 +161,29 @@ function request(method, params, done) {
           }
         );
         return true;
+      case "vodPrepare":
+        magis.prepareVodPlayback(
+          params.contentId,
+          params.seriesContentId,
+          { trackIndex: parseInt(params.trackIndex, 10) || 0 },
+          function onPrepared(error, playback) {
+            if (error) {
+              finish(stringError(error), null);
+              return;
+            }
+            finish(null, playback);
+          }
+        );
+        return true;
+      case "vodRenewSession":
+        magis.renewVodSession(params.session, function onRenewed(error, session) {
+          if (error) {
+            finish(stringError(error), null);
+            return;
+          }
+          finish(null, session);
+        });
+        return true;
       case "resolveLive":
         if (params.streamUrl) {
           finish(null, liveFromUrl(params.streamUrl));

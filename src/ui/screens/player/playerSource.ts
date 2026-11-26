@@ -1,6 +1,14 @@
 import { currentPlaybackPosition } from "../../../core/usecases/playback/playbackSession";
 import { resolvePlaybackTotalWithRelay } from "../../../core/usecases/playback/playbackProgress";
-import { isAvPlayActive, isAvPlayAvailable, startAvPlay } from "../../../platforms/tizen/avPlay";
+import {
+  isAvPlayActive,
+  isAvPlayAvailable,
+  startAvPlay
+} from "../../../platforms/tizen/avPlay";
+import {
+  isVodHlsAvailable,
+  startVodHls
+} from "../../../platforms/tizen/vodHls";
 import type { AppState } from "../../runtime/state";
 
 export interface SourceVideo {
@@ -58,6 +66,7 @@ export interface SourceVideoHandlers {
 export interface PlayerSourceHost {
   state: AppState;
   getVideo(): SourceVideo | null;
+  getAudioIndex(): number;
   resetStream(): void;
   notify(message: string): void;
   probeRelayDuration(base: string): void;
@@ -132,8 +141,16 @@ export interface PlayerSourceHost {
 }
 
 interface PlayerItem {
+  id?: string | number;
+  contentId?: string | number;
+  seasonId?: string | number;
   isHls?: unknown;
   streamMime?: string;
+  [key: string]: unknown;
+}
+
+interface SourceEpisode {
+  id?: string | number;
   [key: string]: unknown;
 }
 
@@ -143,7 +160,6 @@ let relayOrigin = "";
 let relayBase = "";
 let relayOffset = 0;
 let relayDuration = 0;
-
 export function attachPlayerSource(next: PlayerSourceHost): boolean {
   host = next;
   return true;
@@ -230,7 +246,7 @@ export function getPlayerPlaybackTotal(): number {
 
 export function loadPlayerSource(
   url?: string,
-  options?: { nativeHls?: boolean; headers?: Record<string, string> }
+  options?: { nativeHls?: boolean; headers?: Record<string, string>; skipVodHls?: boolean }
 ): boolean {
   if (!host || !url) {
     return false;
@@ -248,8 +264,16 @@ export function loadPlayerSource(
     (host.nativeTvPlayback() &&
       /Tizen|SMART-TV/i.test(typeof navigator !== "undefined" ? navigator.userAgent : ""));
   let resumeAt = Number(state.resumePosition) || 0;
+  console.log("[TUTYTV][TIZEN] loadPlayerSource", {
+    resumeAt,
+    playerMode: state.playerMode,
+    avPlayAvailable: isAvPlayAvailable()
+  });
   state.resumePosition = 0;
   const applyResume = (): void => {
+    if (isAvPlayActive()) {
+      return;
+    }
     if (resumeAt > 0) {
       try {
         if (host) {
@@ -282,7 +306,6 @@ export function loadPlayerSource(
   if (relayBase) {
     host.probeRelayDuration(relayBase);
   }
-
   host.notify("Conectando con el vídeo…");
   state.streamError = "";
   try {
@@ -299,6 +322,140 @@ export function loadPlayerSource(
   );
   const isHls = descriptor.isHls;
   const contentType = descriptor.contentType;
+
+  const episode = (state.playerEpisode || null) as SourceEpisode | null;
+  const contentIdValue = episode && episode.id !== undefined
+    ? episode.id
+    : item && item.contentId !== undefined
+      ? item.contentId
+      : item && item.id !== undefined
+        ? item.id
+        : "";
+  const contentId = contentIdValue !== "" && contentIdValue !== undefined ? String(contentIdValue) : "";
+  const seriesValue = item && item.seasonId !== undefined
+    ? item.seasonId
+    : item && item.id !== undefined
+      ? item.id
+      : "";
+  const seriesContentId = seriesValue !== "" && seriesValue !== undefined ? String(seriesValue) : "";
+  const updateVodEngineProgress = (): void => {
+    const active = host;
+    if (!active || state.playerMode !== "vod" || isAvPlayActive()) {
+      return;
+    }
+    const position = getPlayerPosition();
+    const total = active.resolveTotal(video);
+    active.updateProgress(position, total);
+    active.updateHistory(position);
+    active.saveHistory(position, total);
+    active.maybeShowNextEpisodePrompt(position, getPlayerPlaybackTotal());
+  };
+  const isVodTs = state.playerMode === "vod"
+    && (/\.ts(?:[?#]|$)/i.test(url) || /video\/mp2t/i.test(contentType) || /video\/mp2t/i.test(String(item && item.streamMime || "")));
+  if (isVodTs && contentId && !options?.skipVodHls && isVodHlsAvailable()) {
+    host.applyPlaybackSurface(video, true);
+    video.onloadedmetadata = updateVodEngineProgress;
+    video.ondurationchange = updateVodEngineProgress;
+    video.ontimeupdate = updateVodEngineProgress;
+    video.onseeking = updateVodEngineProgress;
+    video.onseeked = updateVodEngineProgress;
+    video.onplaying = function onVodEnginePlaying() {
+      host?.hideLoading();
+      host?.clearBufferingNotice();
+      host?.notify("");
+    };
+    video.onplay = function onVodEnginePlay() {
+      const active = host;
+      if (!active || state.playerMode !== "vod") {
+        return;
+      }
+      active.setTransport("none");
+      active.stopHistoryTimer();
+      active.startHistoryTimer(function historyTick() {
+        const current = host;
+        if (!current || !current.shouldTickHistory()) {
+          return;
+        }
+        const position = getPlayerPosition();
+        const total = current.resolveTotal(video);
+        current.updateProgress(position, total);
+        current.updateHistory(position);
+        current.saveHistory(position, total);
+      });
+    };
+    video.onpause = function onVodEnginePause() {
+      const active = host;
+      if (!active) {
+        return;
+      }
+      active.stopHistoryTimer();
+      if (state.playerMode === "vod") {
+        active.saveHistory(getPlayerPosition(), active.resolveTotal(video), true);
+        active.setTransport("pause");
+      }
+    };
+    video.onended = function onVodEngineEnded() {
+      if (state.playerMode === "vod") {
+        host?.handleEnded();
+      }
+    };
+    host.notify("Preparando película…");
+    try {
+      host.pause(video);
+    } catch {
+      void 0;
+    }
+    try {
+      video.removeAttribute("src");
+      host.setVideoSource(video, "");
+      video.mediaOption = null;
+    } catch {
+      void 0;
+    }
+    while (video.firstChild) {
+      video.removeChild(video.firstChild);
+    }
+    const vodOptions: {
+      video: HTMLMediaElement;
+      contentId: string;
+      seriesContentId?: string;
+      trackIndex: number;
+      resume: number;
+      audioLanguage: string;
+      onReady(): void;
+      onError(message: string): void;
+      onFallback(message: string): void;
+    } = {
+      video: video as unknown as HTMLMediaElement,
+      contentId,
+      trackIndex: state.trackIndex || 0,
+      resume: resumeAt,
+      audioLanguage: state.playback.audioCode || "",
+      onReady: () => {
+        host?.hideLoading();
+        host?.clearBufferingNotice();
+        host?.notify("");
+      },
+      onError: (message) => {
+        state.streamError = `No se pudo reproducir el vídeo: ${message}`;
+        host?.notify(state.streamError);
+      },
+      onFallback: (message) => {
+        state.streamError = message;
+        state.resumePosition = resumeAt;
+        const fallback = loadPlayerSource(url, { ...options, skipVodHls: true });
+        if (!fallback) {
+          host?.notify(message);
+        }
+      }
+    };
+    if (seriesContentId && seriesContentId !== contentId) {
+      vodOptions.seriesContentId = seriesContentId;
+    }
+    if (startVodHls(vodOptions)) {
+      return true;
+    }
+  }
 
   const finishLoaded = (): void => {
     host?.clearBufferingNotice();
@@ -472,7 +629,12 @@ export function loadPlayerSource(
 
   if (state.playerMode === "vod" && !isHls && isAvPlayAvailable()) {
     host.applyPlaybackSurface(video, true);
-    if (startAvPlay(video, url)) {
+    const startPosition = resumeAt;
+    const audioIndex = host.getAudioIndex();
+    const audioLanguage = state.playback.audioCode || "";
+    const durationHint = host.getEpisodeDuration() || host.getItemDuration() || host.getInferredDuration();
+    const started = startAvPlay(video, url, { startPosition, audioIndex, audioLanguage, duration: durationHint });
+    if (started) {
       host.notify("");
       return true;
     }

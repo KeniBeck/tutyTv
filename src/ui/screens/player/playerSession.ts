@@ -167,11 +167,14 @@ export function openFullscreenPlayer(
     episode: episode && episode.id
   });
 
-  if (!reuse && sameItem && sameEpisode && media) {
+  if (!reuse && sameItem && sameEpisode && media && state.resumePosition <= 0) {
     const currentPosition = host.currentPosition(media);
     if (currentPosition > 0) {
       state.resumePosition = currentPosition;
+      console.log("[TUTYTV][TIZEN] resume from active session", currentPosition);
     }
+  } else if (state.resumePosition > 0) {
+    console.log("[TUTYTV][TIZEN] resume preserved", state.resumePosition);
   }
 
   state.playerMode = "vod";

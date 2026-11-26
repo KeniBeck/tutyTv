@@ -64,14 +64,8 @@ export function reloadPlayerStream(): boolean {
       host.loadSource(url);
       return;
     }
+    host.state.resumePosition = position > 0 ? position : 0;
     host.loadSource(target);
-    if (position > 0) {
-      try {
-        host.seekVideo(position);
-      } catch {
-        // Ignore seek failures during reload.
-      }
-    }
   });
   return true;
 }

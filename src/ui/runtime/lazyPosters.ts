@@ -3,6 +3,7 @@ import type { AppState } from "./state";
 export interface LazyPosterNode {
   style: { display?: string };
   src?: string;
+  onerror?: (() => void) | null;
   classList?: { contains(name: string): boolean };
   getAttribute(name: string): string | null;
   setAttribute(name: string, value: string): void;
@@ -19,6 +20,26 @@ export interface LazyPosterHost {
 
 const PRELOAD_MARGIN_X = 640;
 const PRELOAD_MARGIN_Y = 640;
+const POSTER_FALLBACKS = [
+  "assets/catalog/big-buck-bunny.jpg",
+  "assets/catalog/sintel.jpg",
+  "assets/catalog/elephants-dream.jpg",
+  "assets/catalog/tears-of-steel.jpg",
+  "assets/catalog/matchbox.jpg",
+  "assets/catalog/masterplan.jpg",
+  "assets/catalog/spiderman.jpg",
+  "assets/catalog/hechizo.jpg",
+  "assets/catalog/animales.jpg",
+  "assets/catalog/cartas.jpg",
+  "assets/catalog/fall2.jpg",
+  "assets/catalog/amor.jpg",
+  "assets/catalog/marsupilami.jpg",
+  "assets/catalog/sacrifice.jpg",
+  "assets/catalog/tenzing.jpg",
+  "assets/catalog/the-general.jpg",
+  "assets/catalog/carrie.jpg",
+  "assets/catalog/his-girl-friday.jpg"
+];
 
 let host: LazyPosterHost | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -54,6 +75,16 @@ export function scheduleLazyPosters(): boolean {
   return true;
 }
 
+function fallbackPoster(image: LazyPosterNode): string {
+  const source = image.getAttribute("data-poster-src") || image.src || "";
+  let hash = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    hash = (hash * 31 + source.charCodeAt(index)) | 0;
+  }
+  const offset = Math.abs(hash) % POSTER_FALLBACKS.length;
+  return POSTER_FALLBACKS[offset] || POSTER_FALLBACKS[0]!;
+}
+
 export function loadVisiblePosters(): boolean {
   if (!host) {
     return false;
@@ -79,7 +110,14 @@ export function loadVisiblePosters(): boolean {
     ) {
       if (!image.getAttribute("src")) {
         image.style.display = "";
-        image.src = image.getAttribute("data-poster-src") || "";
+        image.onerror = function useFallbackPoster(): void {
+          if (image.getAttribute("data-poster-fallback") === "1") {
+            return;
+          }
+          image.setAttribute("data-poster-fallback", "1");
+          image.src = fallbackPoster(image);
+        };
+        image.src = image.getAttribute("data-poster-src") || fallbackPoster(image);
       }
     }
   }

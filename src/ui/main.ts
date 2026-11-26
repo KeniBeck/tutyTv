@@ -1,4 +1,14 @@
 export { startLegacyApp } from "./legacy/legacyApp";
+export {
+  isAvPlayActive,
+  seekAvPlay
+} from "../platforms/tizen/avPlay";
+export {
+  isVodHlsActive,
+  seekVodHls,
+  setVodHlsAudioTrack,
+  stopVodHls
+} from "../platforms/tizen/vodHls";
 export { byId, clear, closest, el, place } from "./runtime/dom";
 export {
   attachAppLifecycle,

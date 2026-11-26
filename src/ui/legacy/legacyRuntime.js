@@ -176,6 +176,8 @@ export function createLegacyRuntime(deps) {
     var legacyResolveNextPlaybackTarget = core.resolveNextPlaybackTarget;
     var legacyResolveDetailSeason = core.resolveDetailSeason;
     var legacyDestroyHls = function(slot) {
+        if (slot === "__tutyHls" && ui && ui.stopVodHls)
+            ui.stopVodHls();
         core.destroyLegacyHls(window, slot)
     };
     return {

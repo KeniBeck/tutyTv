@@ -586,13 +586,174 @@ function vodCdns(e) {
     return t
 }
 
-function getSlb(e) {
-    if (slbCache && Date.now() < slbCache.at + SLB_TTL) return e(null, slbCache.slb);
-    call("v14/getSlbInfo", slbBean(), function(t, r) {
-        return t ? e(t) : vodCdns(r).length ? (slbCache = {
+function getSlb(e, t) {
+    "function" == typeof e && (t = e, e = !1);
+    if (!e && slbCache && Date.now() < slbCache.at + SLB_TTL) return t(null, slbCache.slb);
+    call("v14/getSlbInfo", slbBean(), function(r, n) {
+        return r ? t(r) : vodCdns(n).length ? (slbCache = {
             at: Date.now(),
-            slb: r
-        }, void e(null, r)) : e(new Error("el portal no expuso CDN de vod libre"))
+            slb: n
+        }, void t(null, n)) : t(new Error("el portal no expuso CDN de vod libre"))
+    })
+}
+
+function parseParams(e) {
+    var t = {};
+    if ("string" != typeof e || !e) return t;
+    e.split("&").forEach(function(r) {
+        var n = r.indexOf("=");
+        n > 0 && (t[r.slice(0, n)] = r.slice(n + 1))
+    });
+    return t
+}
+
+function randomToken(e) {
+    var t = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+        r = "";
+    for (var n = 0; n < e; n++) r += t.charAt(Math.floor(Math.random() * t.length));
+    return r
+}
+
+function pickCflCdn(e, t) {
+    for (var r = e && e.cdn_list || [], n = 0; n < r.length; n++) {
+        var a = r[n];
+        if (a && trim(a.tag) === t && a.url_list && a.url_list.length) {
+            var i = trim(a.url_list[0].url),
+                o = parseParams(i);
+            if (("cfl" === trim(o.sign_type) || "cf" === trim(o.link)) && trim(o.token) && trim(o.main_addr))
+                return {
+                    host: trim(o.main_addr).replace(/^https?:\/\//, "").split("/")[0],
+                    urlParams: i,
+                    params: o,
+                    token: trim(o.token)
+                }
+        }
+    }
+    return null
+}
+
+function pickVodTrack(e, t) {
+    var r = e || [],
+        n = parseInt(t, 10),
+        a = null,
+        i = 1e6;
+    if (n >= 0 && n < r.length && "ts" === trim(r[n].videoFormat).toLowerCase()) return r[n];
+    for (var o = 0; o < r.length; o++) {
+        var s = trim(r[o].videoFormat).toLowerCase(),
+            l = trim(r[o].encodeFormat).toLowerCase(),
+            c = ("ts" === s ? 0 : "mp4" === s ? 10 : 4) + (-1 !== l.indexOf("h264") || -1 !== l.indexOf("avc") ? 0 : 2);
+        if (c < i) i = c, a = r[o]
+    }
+    return a || (n >= 0 && n < r.length ? r[n] : null)
+}
+
+function createVodSession(e, t, r, n) {
+    var a = pickCflCdn(e, "vod");
+    if (!a) throw new Error("getSlbInfo no devolvió un CDN cfl de vod");
+    var i = a.params,
+        o = randomToken(25),
+        s = {
+            App: APP_ID,
+            "App-Version": APK_VERSION,
+            "Content-License": r,
+            Pragma: "akamai-x-cache-on",
+            "User-Agent": UA_CDN,
+            Connection: "Keep-Alive"
+        };
+
+    function auth(l) {
+        var c = String(Date.now());
+        return ["dev_id=" + i.dev_id, "user_id=" + i.user_id, "trans_id=" + o, "expired=" + i.expired, "app_id=" + APP_ID, "app_ver=" + APK_VERSION, "host=" + a.host, "media_code=" + t, "auth_id=" + i.auth_id, "client_ip=" + i.client_ip, "token=" + l, "sign2_method=sign_o3", "instance=0", "start_moment=" + c, "sign2=" + signO3(l, c)].join("&")
+    }
+
+    function headers(l) {
+        var c = {};
+        for (var u in s) Object.prototype.hasOwnProperty.call(s, u) && (c[u] = s[u]);
+        for (var f in l) Object.prototype.hasOwnProperty.call(l, f) && (c[f] = l[f]);
+        return c
+    }
+
+    return {
+        kind: "vod",
+        mediaCode: t,
+        license: r,
+        container: n,
+        host: a.host,
+        token: a.token,
+        transId: o,
+        expired: Number(i.expired) || 0,
+        idxgRequest: function() {
+            return {
+                url: "http://" + a.host + "/vod/" + t + "_idx.idxg?" + auth(a.token),
+                headers: headers({})
+            }
+        },
+        mediaRequest: function(l) {
+            return {
+                url: "http://" + a.host + "/vod/" + t + "_media." + n + "?" + auth(a.token),
+                headers: headers({ Range: l || "bytes=0-" })
+            }
+        }
+    }
+}
+
+function buildVodPlayback(e, t) {
+    var r = pickVodTrack(e.tracks, t.trackIndex);
+    if (!r) throw new Error("el portal no devolvió pistas de vídeo");
+    var n = r.licenseList && r.licenseList.find(function(o) {
+        return "free" === trim(o.tag)
+    }) || r.licenseList && r.licenseList[0],
+        a = trim(n && n.license || "");
+    if (!a) throw new Error("el portal no devolvió licencia de reproducción");
+    var i = parseParams(a),
+        o = trim(i.media_code) || trim(r.contentId) || trim(t.contentId),
+        s = "mp4" === trim(r.videoFormat).toLowerCase() ? "mp4" : "ts";
+    if (!o) throw new Error("el portal no devolvió media_code");
+    if ("mp4" === s) throw new Error("Esta variante necesita MP4 directo; el adaptador Tizen usa variantes TS");
+    return {
+        session: createVodSession(e.slb, o, a, s),
+        mediaCode: o,
+        license: a,
+        container: s,
+        duration: durationSeconds(r.duration || e.episode.duration || e.play && e.play.duration),
+        title: text(e.play && e.play.name),
+        audio: trim(r.audioInfo),
+        subtitles: subtitleList(e.episode),
+        selectedTrack: trackSummary(r),
+        availableTracks: e.tracks.map(trackSummary)
+    }
+}
+
+function prepareVodPlayback(e, t, r, n) {
+    "function" == typeof r && (n = r, r = {}), r = r || {};
+    if (!trim(e)) return n(new Error("falta contentId"));
+    r.contentId = trim(e);
+    loadPlay(e, t, function(a, i) {
+        if (a) return n(a);
+        function attempt(o) {
+            getSlb(o, function(s, l) {
+                if (s) return o ? n(s) : attempt(!0);
+                try {
+                    i.slb = l;
+                    n(null, buildVodPlayback(i, r))
+                } catch (c) {
+                    return o ? n(c) : attempt(!0)
+                }
+            })
+        }
+        attempt(!1)
+    })
+}
+
+function renewVodSession(e, t) {
+    if (!e || !e.mediaCode || !e.license) return t(new Error("sesión VOD inválida"));
+    getSlb(!0, function(r, n) {
+        if (r) return t(r);
+        try {
+            t(null, createVodSession(n, e.mediaCode, e.license, e.container || "ts"))
+        } catch (a) {
+            t(a)
+        }
     })
 }
 
@@ -991,6 +1152,8 @@ module.exports = {
     detail: detail,
     mediaInfo: mediaInfo,
     resolve: resolve,
+    prepareVodPlayback: prepareVodPlayback,
+    renewVodSession: renewVodSession,
     getLiveChannels: getLiveChannels,
     getLiveCategories: getLiveCategories,
     resolveLive: resolveLive,

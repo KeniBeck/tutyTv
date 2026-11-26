@@ -13,6 +13,7 @@ function image(attrs: Record<string, string> = {}) {
   return {
     style: { display: "none" },
     src: "",
+    onerror: null as (() => void) | null,
     classList: { contains: () => true },
     getAttribute: (name: string) => values.get(name) ?? null,
     setAttribute: (name: string, value: string) => { values.set(name, value); },
@@ -50,6 +51,13 @@ describe("lazy posters", () => {
     expect(loadVisiblePosters()).toBe(true);
     expect(posters[0]?.src).toBe("poster.jpg");
     expect(posters[0]?.style.display).toBe("");
+  });
+
+  it("uses a bundled poster when the remote image fails", () => {
+    const { posters } = setup();
+    expect(loadVisiblePosters()).toBe(true);
+    posters[0]!.onerror?.();
+    expect(posters[0]?.src).toMatch(/^assets\/catalog\//);
   });
 
   it("keeps loaded posters when they leave the active viewport", () => {

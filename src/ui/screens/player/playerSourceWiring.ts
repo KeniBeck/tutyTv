@@ -35,6 +35,7 @@ import {
 export interface PlayerSourceWiringDeps {
   state: AppState;
   getVideo(): SourceVideo | null;
+  getAudioIndex(): number;
   resetStream(): void;
   notify(message: string): void;
   probeRelayDuration(base: string): void;
@@ -79,6 +80,7 @@ export function attachPlayerSourceWiring(deps: PlayerSourceWiringDeps): boolean 
   const host: PlayerSourceHost = {
     state: deps.state,
     getVideo: deps.getVideo,
+    getAudioIndex: deps.getAudioIndex,
     resetStream: deps.resetStream,
     notify: deps.notify,
     probeRelayDuration: deps.probeRelayDuration,

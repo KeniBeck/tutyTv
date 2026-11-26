@@ -1,3 +1,8 @@
+import { isAvPlayActive, setAvPlayAudioTrack } from "../../../platforms/tizen/avPlay";
+import {
+  isVodHlsActive,
+  setVodHlsAudioTrack
+} from "../../../platforms/tizen/vodHls";
 import type { AppState } from "../../runtime/state";
 import type { DeepLinkHost } from "../../runtime/deepLink";
 import type { LifecycleHost } from "../../runtime/lifecycle";
@@ -221,6 +226,18 @@ export function createPlayerRuntimeHosts(deps: PlayerRuntimeDeps): PlayerRuntime
     loadUrl: deps.loadUrl,
     ensureRelayMode: deps.ensureRelayMode,
     reloadResolved: deps.reloadResolved,
+    setNativeAudioTrack: function setNativeAudioTrack(index: number, code?: string): boolean {
+      if (deps.state.playerMode !== "vod") {
+        return false;
+      }
+      if (isVodHlsActive() && setVodHlsAudioTrack(index, code)) {
+        return true;
+      }
+      if (!isAvPlayActive()) {
+        return false;
+      }
+      return setAvPlayAudioTrack(index, code);
+    },
     closeSettings: deps.closeSettings,
     el: deps.el
   } as unknown as PlayerAudioHost;

@@ -688,6 +688,16 @@ export function createLegacyWiring(ctx) {
         };
     }
     function getPlayerWiringDeps() {
+        function seekWithAvPlay(video, position) {
+            var runtime = window.TutyUI;
+            var vodActive = !!(runtime && runtime.isVodHlsActive && runtime.isVodHlsActive());
+            if (vodActive && runtime.seekVodHls && runtime.seekVodHls(video, position))
+                return true;
+            var active = !!(runtime && runtime.isAvPlayActive && runtime.isAvPlayActive());
+            if (runtime && runtime.isAvPlayActive && runtime.seekAvPlay && active && runtime.seekAvPlay(position))
+                return true;
+            return false;
+        }
         return {
             state: ctx.j,
             getVideo: () => ctx.we,
@@ -756,7 +766,11 @@ export function createLegacyWiring(ctx) {
             resolveTarget: ctx.or,
             loadSource: ctx.rr,
             seekVideoPosition: function (position) {
+                if (seekWithAvPlay(ctx.we, position)) return true;
+                var runtime = window.TutyUI;
+                if (runtime && runtime.isAvPlayActive && runtime.isAvPlayActive()) return false;
                 ctx.legacySeekVideo(ctx.we, position);
+                return true;
             },
             getSeekbar: () => ctx.Ee,
             getCurrentNode: () => ctx.Ie,
@@ -778,7 +792,11 @@ export function createLegacyWiring(ctx) {
                 ctx.tt(ctx.ye);
             },
             seekVideo: function (video, position) {
+                if (seekWithAvPlay(video, position)) return true;
+                var runtime = window.TutyUI;
+                if (runtime && runtime.isAvPlayActive && runtime.isAvPlayActive()) return false;
                 ctx.legacySeekVideo(video, position);
+                return true;
             },
             updateProgress: ctx.Ei,
             probeRelayDuration: ctx.probeRelayDuration,

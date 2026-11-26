@@ -8,13 +8,19 @@ import {
   rm,
   writeFile
 } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const sourceApp = resolve(repoRoot, "src/webos/app");
   const configTemplate = resolve(repoRoot, "src/tizen/config.xml");
   const hlsFile = resolve(repoRoot, "src/web/hls.min.js");
+  const cactusFiles = [
+    "cactus-polyfill.js",
+    "cactus-byte-buffer.js",
+    "cactus-isobmff-mux.js",
+    "cactus-hevc-engine.js"
+  ].map((name) => resolve(repoRoot, "src/web", name));
   const portalFile = resolve(repoRoot, "dist/tizen-portal/tuty-portal.js");
   const defaultPackageId = "TutyTV2027";
 
@@ -78,6 +84,10 @@ function validatePackage(outFile) {
     "config.xml",
     "index.html",
     "hls.min.js",
+    "cactus-polyfill.js",
+    "cactus-byte-buffer.js",
+    "cactus-isobmff-mux.js",
+    "cactus-hevc-engine.js",
     "js/tuty-core.js",
     "js/tuty-ui.js",
     "js/tuty-portal.js",
@@ -113,6 +123,11 @@ export async function buildTizen(options = {}) {
   if (!existsSync(hlsFile)) {
     throw new Error("No se encontro src/web/hls.min.js.");
   }
+  for (const cactusFile of cactusFiles) {
+    if (!existsSync(cactusFile)) {
+      throw new Error(`No se encontro ${cactusFile}.`);
+    }
+  }
   if (!existsSync(portalFile)) {
     execFileSync(process.execPath, [resolve(repoRoot, "scripts/build-portal.mjs")], {
       stdio: "inherit"
@@ -132,6 +147,9 @@ export async function buildTizen(options = {}) {
   await mkdir(outDir, { recursive: true });
   await cp(sourceApp, outDir, { recursive: true });
   await copyFile(hlsFile, resolve(outDir, "hls.min.js"));
+  for (const cactusFile of cactusFiles) {
+    await copyFile(cactusFile, resolve(outDir, basename(cactusFile)));
+  }
   await copyFile(portalFile, resolve(outDir, "js/tuty-portal.js"));
   await patchIndex(outDir);
   await patchApiConfig(outDir, serviceUrl);

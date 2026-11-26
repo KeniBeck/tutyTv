@@ -39,6 +39,7 @@ export interface PlayerAudioHost {
   loadUrl(url: string): void;
   ensureRelayMode(): void;
   reloadResolved(): void;
+  setNativeAudioTrack?(index: number, code?: string): boolean;
   closeSettings(): void;
   el(tag: string, className: string, text?: string): AudioButtonNode;
 }
@@ -99,6 +100,15 @@ export function selectAudioTrack(index: number, code?: string): boolean {
   state.playback.audioCode = code || "";
   state.playback.audio = host.languagePreference(code, state.playback.audio);
   host.savePreferences();
+  if (
+    state.playerMode === "vod"
+    && host.setNativeAudioTrack
+    && host.setNativeAudioTrack(index, code)
+  ) {
+    renderAudioTracks();
+    host.closeSettings();
+    return true;
+  }
   if (host.isPlayerScreen() && host.hasMedia()) {
     const relaySource = host.getRelaySource();
     if (relaySource) {

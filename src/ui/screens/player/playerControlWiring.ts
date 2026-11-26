@@ -44,7 +44,7 @@ export interface PlayerControlWiringDeps {
   scheduleInfobarHide(): void;
   focus(node: unknown): void;
   focusPlayer(): void;
-  seekVideo(video: SeekVideo, position: number): void;
+  seekVideo(video: SeekVideo, position: number): boolean | void;
   loadSource(url: string): void;
   updateProgress(position: number, total: number): void;
 }
